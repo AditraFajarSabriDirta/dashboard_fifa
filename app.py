@@ -1,674 +1,1093 @@
 
 import streamlit as st
 import pandas as pd
+import numpy as np
 import plotly.express as px
-from pathlib import Path
+import plotly.graph_objects as go
 
 # =====================================================
 # 1. KONFIGURASI DASHBOARD
 # =====================================================
-
 st.set_page_config(
-    page_title="Dashboard FIFA 18-25",
+    page_title="FIFA Player Analytics Dashboard",
     page_icon="⚽",
     layout="wide"
 )
 
+st.title("⚽ FIFA PLAYER ANALYTICS DASHBOARD")
+st.caption("Visualisasi Data Pemain Sepak Bola FIFA 18–FIFA 25 | M1, M2, M3")
+
 # =====================================================
-# 2. MEMBACA DATASET
+# 2. LOAD DATA
 # =====================================================
-
-BASE_DIR = Path(__file__).resolve().parent
-DATA_PATH = BASE_DIR / "03_Dataset_Cleaned.csv.gz"
-
-
 @st.cache_data
 def load_data():
-    if not DATA_PATH.exists():
-        st.error(
-            f"Dataset tidak ditemukan di: {DATA_PATH}"
-        )
-        st.stop()
+    df = pd.read_csv("03_Dataset_Cleaned.csv")
 
-    df = pd.read_csv(DATA_PATH)
+    # Kolom numerik
+    numeric_cols = [
+        "overall", "potential", "age_fifa",
+        "value_eur", "wage_eur", "fifa_version",
+        "pace", "shooting", "passing"
+    ]
 
-    # Menghapus spasi pada nama kolom
+    for col in numeric_cols:
+        if col in df.columns:
+            df[col] = pd.to_numeric(df[col], errors="coerce")
+
+    # Bersihkan spasi pada nama kolom
     df.columns = df.columns.str.strip()
 
     return df
 
 
-df = load_data()
-
+try:
+    df = load_data()
+except FileNotFoundError:
+    st.error(
+        "File 03_Dataset_Cleaned.csv tidak ditemukan. "
+        "Pastikan file berada satu folder dengan app.py."
+    )
+    st.stop()
 
 # =====================================================
-# 3. FUNGSI PENCARIAN KOLOM
+# 3. VALIDASI KOLOM
 # =====================================================
-
-def find_column(possible_names):
-    """
-    Mencari nama kolom berdasarkan beberapa kemungkinan nama.
-    """
-
-    for name in possible_names:
-        for column in df.columns:
-            if column.lower().strip() == name.lower():
-                return column
-
-    return None
-
-
-version_col = find_column([
+required_cols = [
     "fifa_version",
-    "version",
-    "fifa"
-])
-
-name_col = find_column([
     "short_name",
-    "long_name",
-    "player_name",
-    "name"
-])
-
-overall_col = find_column([
     "overall",
-    "overall_rating"
-])
+    "potential",
+    "age_fifa",
+    "league_name"
+]
 
-potential_col = find_column([
-    "potential"
-])
+missing_cols = [c for c in required_cols if c not in df.columns]
 
-age_col = find_column([
-    "age",
-    "age_fifa"
-])
-position_col = find_column([
-    "player_positions",
-    "position",
-    "positions"
-])
+if missing_cols:
+    st.error(f"Kolom berikut tidak ditemukan: {missing_cols}")
+    st.write("Kolom yang tersedia:", df.columns.tolist())
+    st.stop()
 
-nationality_col = find_column([
-    "nationality_name",
-    "nationality",
-    "country"
-])
-
-club_col = find_column([
-    "club_name",
-    "club",
-    "team"
-])
-
-# Mengubah kolom numerik agar dapat dianalisis
-for column in [overall_col, potential_col, age_col]:
-    if column is not None:
-        df[column] = pd.to_numeric(
-            df[column], errors="coerce"
-        )
-
+# Kolom posisi
+position_col = "pos" if "pos" in df.columns else "player_positions"
 
 # =====================================================
-# 4. HEADER DASHBOARD
+# 4. SIDEBAR FILTER GLOBAL
 # =====================================================
+st.sidebar.title("⚙️ Filter Dashboard")
+st.sidebar.caption("Filter berlaku pada seluruh analisis yang relevan.")
 
-st.title("⚽ Dashboard Visualisasi Data FIFA 18–25")
+# Filter FIFA
+versions = sorted(df["fifa_version"].dropna().unique().tolist())
 
-st.write(
-    "Dashboard analisis data pemain sepak bola "
-    "berdasarkan FIFA 18 sampai FIFA 25. "
-    "Dashboard ini digunakan untuk melihat "
-    "perkembangan karakteristik dan performa pemain "
-    "dari berbagai versi FIFA."
+selected_versions = st.sidebar.multiselect(
+    "Pilih FIFA Series",
+    options=versions,
+    default=versions,
+    format_func=lambda x: f"FIFA {x}"
 )
 
-st.divider()
+# Filter Liga
+leagues = sorted(df["league_name"].dropna().unique().tolist())
 
+selected_leagues = st.sidebar.multiselect(
+    "Pilih Liga",
+    options=leagues,
+    default=leagues
+)
 
-# =====================================================
-# 5. INFORMASI DATASET
-# =====================================================
-
-st.header("📊 Informasi Dataset")
-
-col1, col2, col3 = st.columns(3)
-
-with col1:
-    st.metric(
-        "Total Data Pemain",
-        f"{len(df):,}"
-    )
-
-with col2:
-    st.metric(
-        "Total Kolom",
-        f"{len(df.columns):,}"
-    )
-
-with col3:
-    if version_col:
-        total_version = df[version_col].nunique()
-        st.metric(
-            "Jumlah Versi FIFA",
-            total_version
-        )
-    else:
-        st.metric(
-            "Jumlah Versi FIFA",
-            "Tidak tersedia"
-        )
-
-st.divider()
-
-
-# =====================================================
-# 6. FILTER DATA
-# =====================================================
-
-st.sidebar.header("🔎 Filter Dashboard")
-
-filtered_df = df.copy()
-
-# Filter versi FIFA
-if version_col:
-    versions = sorted(
-        filtered_df[version_col].dropna().unique().tolist(),
-        key=lambda x: str(x)
-    )
-
-    selected_versions = st.sidebar.multiselect(
-        "Pilih Versi FIFA",
-        options=versions,
-        default=versions
-    )
-
-    filtered_df = filtered_df[
-        filtered_df[version_col].isin(selected_versions)
-    ]
-
-# Filter negara
-if nationality_col:
-    countries = sorted(
-        filtered_df[nationality_col]
-        .dropna()
-        .astype(str)
-        .unique()
-        .tolist()
-    )
-
-    selected_countries = st.sidebar.multiselect(
-        "Pilih Negara",
-        options=countries,
-        default=[]
-    )
-
-    if selected_countries:
-        filtered_df = filtered_df[
-            filtered_df[nationality_col]
-            .astype(str)
-            .isin(selected_countries)
-        ]
-
-# Filter posisi
-if position_col:
-    positions = sorted(
-        filtered_df[position_col]
-        .dropna()
-        .astype(str)
-        .unique()
-        .tolist()
-    )
+# Filter Posisi
+if position_col in df.columns:
+    positions = sorted(df[position_col].dropna().astype(str).unique().tolist())
 
     selected_positions = st.sidebar.multiselect(
         "Pilih Posisi",
         options=positions,
-        default=[]
+        default=positions
     )
+else:
+    selected_positions = []
 
+# Filter Usia
+age_min = int(df["age_fifa"].min())
+age_max = int(df["age_fifa"].max())
+
+age_range = st.sidebar.slider(
+    "Rentang Usia Pemain",
+    min_value=age_min,
+    max_value=age_max,
+    value=(age_min, age_max)
+)
+
+# =====================================================
+# 5. TERAPKAN FILTER GLOBAL
+# =====================================================
+filtered_df = df.copy()
+
+if selected_versions:
+    filtered_df = filtered_df[
+        filtered_df["fifa_version"].isin(selected_versions)
+    ]
+else:
+    filtered_df = filtered_df.iloc[0:0]
+
+if selected_leagues:
+    filtered_df = filtered_df[
+        filtered_df["league_name"].isin(selected_leagues)
+    ]
+else:
+    filtered_df = filtered_df.iloc[0:0]
+
+if position_col in filtered_df.columns:
     if selected_positions:
         filtered_df = filtered_df[
-            filtered_df[position_col]
-            .astype(str)
-            .isin(selected_positions)
+            filtered_df[position_col].astype(str).isin(selected_positions)
         ]
+    else:
+        filtered_df = filtered_df.iloc[0:0]
+
+filtered_df = filtered_df[
+    filtered_df["age_fifa"].between(age_range[0], age_range[1])
+]
 
 st.sidebar.divider()
+st.sidebar.metric("Total Entri Terfilter", f"{len(filtered_df):,}")
+st.sidebar.caption(f"Total dataset: {len(df):,} entri")
 
-st.sidebar.write(
-    f"Jumlah data setelah filter: **{len(filtered_df):,}**"
-)
+# =====================================================
+# 6. FUNGSI BANTUAN
+# =====================================================
+def rupiah_euro(value):
+    if pd.isna(value):
+        return "-"
+    return f"€{value:,.0f}"
+
+
+def show_empty(data):
+    if data.empty:
+        st.info("Tidak ada data yang sesuai dengan filter saat ini.")
+        return True
+    return False
+
+
+def player_columns(data):
+    columns = [
+        "short_name",
+        "age_fifa",
+        "overall",
+        "potential",
+        "club_name",
+        "league_name",
+        "fifa_version"
+    ]
+    return [c for c in columns if c in data.columns]
 
 
 # =====================================================
-# 7. RINGKASAN DATA SETELAH FILTER
+# 7. NAVIGASI UTAMA
 # =====================================================
+tabs = st.tabs([
+    "Overview",
+    "Pemain Muda",
+    "Pemain Terbaik",
+    "Analisis Liga",
+    "Analisis Tambahan",
+    "M1 - Eksplorasi",
+    "M2 - Data Cleaning",
+    "M3 - Visualisasi"
+])
 
-st.header("📈 Ringkasan Data Pemain")
+# =====================================================
+# TAB 1: OVERVIEW
+# =====================================================
+with tabs[0]:
 
-col1, col2, col3 = st.columns(3)
+    st.header("Ringkasan Data FIFA")
 
-with col1:
-    st.metric(
-        "Jumlah Pemain",
-        f"{len(filtered_df):,}"
-    )
+    if not show_empty(filtered_df):
 
-with col2:
-    if overall_col and not filtered_df[overall_col].dropna().empty:
-        average_overall = filtered_df[overall_col].mean()
+        c1, c2, c3, c4 = st.columns(4)
 
-        st.metric(
+        c1.metric(
+            "Total Entri Pemain",
+            f"{len(filtered_df):,}"
+        )
+
+        c2.metric(
             "Rata-rata Overall",
-            f"{average_overall:.2f}"
+            f"{filtered_df['overall'].mean():.2f}"
         )
-    else:
-        st.metric("Rata-rata Overall", "-")
 
-with col3:
-    if age_col and not filtered_df[age_col].dropna().empty:
-        average_age = filtered_df[age_col].mean()
+        c3.metric(
+            "Rating Tertinggi",
+            f"{filtered_df['overall'].max():.0f}"
+        )
 
-        st.metric(
+        c4.metric(
             "Rata-rata Usia",
-            f"{average_age:.1f} tahun"
+            f"{filtered_df['age_fifa'].mean():.1f} Tahun"
         )
-    else:
-        st.metric("Rata-rata Usia", "-")
 
-st.divider()
+        st.divider()
 
+        col1, col2 = st.columns(2)
 
-# =====================================================
-# 8. VISUALISASI DISTRIBUSI OVERALL
-# =====================================================
+        with col1:
+            st.subheader("Rata-rata Rating FIFA")
 
-st.header("1. Distribusi Overall Rating Pemain")
+            rating_version = (
+                filtered_df.groupby("fifa_version")["overall"]
+                .mean()
+                .reset_index()
+            )
 
-if overall_col:
+            fig = px.line(
+                rating_version,
+                x="fifa_version",
+                y="overall",
+                markers=True,
+                title="Tren Rata-rata Overall FIFA"
+            )
 
-    chart_data = filtered_df.dropna(
-        subset=[overall_col]
-    )
+            fig.update_layout(
+                xaxis_title="FIFA Series",
+                yaxis_title="Rata-rata Overall"
+            )
 
-    if not chart_data.empty:
+            st.plotly_chart(fig, use_container_width=True)
 
-        fig1 = px.histogram(
-            chart_data,
-            x=overall_col,
+        with col2:
+            st.subheader("Distribusi Posisi Pemain")
+
+            if position_col in filtered_df.columns:
+                pos_count = (
+                    filtered_df[position_col]
+                    .value_counts()
+                    .reset_index()
+                )
+                pos_count.columns = ["Posisi", "Jumlah"]
+
+                fig = px.pie(
+                    pos_count,
+                    names="Posisi",
+                    values="Jumlah",
+                    hole=0.4,
+                    title="Komposisi Posisi Pemain"
+                )
+
+                st.plotly_chart(fig, use_container_width=True)
+
+        st.subheader("Distribusi Rating Pemain")
+
+        fig = px.histogram(
+            filtered_df,
+            x="overall",
             nbins=20,
-            title="Distribusi Overall Rating Pemain",
-            labels={
-                overall_col: "Overall Rating",
-                "count": "Jumlah Pemain"
-            }
+            title="Distribusi Overall Pemain",
+            labels={"overall": "Overall Rating"}
         )
 
-        fig1.update_layout(
-            xaxis_title="Overall Rating",
-            yaxis_title="Jumlah Pemain",
-            bargap=0.1
-        )
-
-        st.plotly_chart(
-            fig1,
-            use_container_width=True
-        )
-
-        st.write(
-            "Visualisasi ini menunjukkan persebaran "
-            "nilai Overall pemain. Melalui grafik ini, "
-            "dapat diketahui rentang rating yang paling "
-            "banyak dimiliki oleh pemain."
-        )
-
-    else:
-        st.warning("Data Overall tidak tersedia.")
-
-else:
-    st.warning("Kolom Overall tidak ditemukan.")
-
-st.divider()
+        st.plotly_chart(fig, use_container_width=True)
 
 
 # =====================================================
-# 9. PERBANDINGAN RATA-RATA OVERALL FIFA
+# TAB 2: 10 PEMAIN MUDA BERPOTENSI
 # =====================================================
+with tabs[1]:
 
-st.header("2. Perbandingan Overall Antarversi FIFA")
+    st.header("10 Pemain Muda Berpotensi")
 
-if version_col and overall_col:
-
-    version_data = filtered_df.dropna(
-        subset=[version_col, overall_col]
+    max_age = st.slider(
+        "Batas usia maksimal",
+        min_value=16,
+        max_value=25,
+        value=23
     )
 
-    if not version_data.empty:
+    young_df = filtered_df[
+        filtered_df["age_fifa"] <= max_age
+    ].copy()
 
-        avg_version = (
-            version_data
-            .groupby(version_col)[overall_col]
-            .mean()
-            .reset_index()
+    if not show_empty(young_df):
+
+        young_df["growth"] = (
+            young_df["potential"] - young_df["overall"]
         )
 
-        avg_version[version_col] = (
-            avg_version[version_col].astype(str)
-        )
-
-        fig2 = px.bar(
-            avg_version,
-            x=version_col,
-            y=overall_col,
-            text_auto=".2f",
-            title="Rata-rata Overall Pemain FIFA 18–25",
-            labels={
-                version_col: "Versi FIFA",
-                overall_col: "Rata-rata Overall"
-            }
-        )
-
-        fig2.update_layout(
-            xaxis_title="Versi FIFA",
-            yaxis_title="Rata-rata Overall",
-            xaxis={"categoryorder": "category ascending"}
-        )
-
-        st.plotly_chart(
-            fig2,
-            use_container_width=True
-        )
-
-        st.write(
-            "Grafik ini membandingkan rata-rata Overall "
-            "pemain pada setiap versi FIFA untuk melihat "
-            "perubahan rating pemain dari waktu ke waktu."
-        )
-
-    else:
-        st.warning("Data perbandingan tidak tersedia.")
-
-else:
-    st.warning(
-        "Kolom versi FIFA atau Overall tidak ditemukan."
-    )
-
-st.divider()
-
-
-# =====================================================
-# 10. TOP 10 PEMAIN
-# =====================================================
-
-st.header("3. Top 10 Pemain dengan Overall Tertinggi")
-
-if name_col and overall_col:
-
-    top_players = (
-        filtered_df
-        .dropna(subset=[name_col, overall_col])
-        .sort_values(
-            by=overall_col,
+        young_sorted = young_df.sort_values(
+            ["potential", "overall"],
             ascending=False
         )
-        .head(10)
-    )
 
-    if not top_players.empty:
+        top10 = young_sorted.head(10)
 
-        display_columns = [name_col, overall_col]
-
-        if club_col:
-            display_columns.append(club_col)
-
-        if nationality_col:
-            display_columns.append(nationality_col)
-
-        if age_col:
-            display_columns.append(age_col)
-
-        top_table = top_players[display_columns].copy()
-
-        top_table.index = range(1, len(top_table) + 1)
+        st.subheader("Top 10 Wonderkids")
 
         st.dataframe(
-            top_table,
-            use_container_width=True
+            top10[player_columns(top10) + ["growth"]],
+            use_container_width=True,
+            hide_index=True
         )
 
-        fig3 = px.bar(
-            top_players.sort_values(overall_col),
-            x=overall_col,
-            y=name_col,
+        fig = px.bar(
+            top10.sort_values("potential"),
+            x="potential",
+            y="short_name",
             orientation="h",
-            title="10 Pemain dengan Overall Tertinggi",
+            color="overall",
+            text="potential",
+            title="10 Pemain Muda dengan Potential Tertinggi",
             labels={
-                overall_col: "Overall Rating",
-                name_col: "Nama Pemain"
+                "potential": "Potential",
+                "short_name": "Nama Pemain",
+                "overall": "Overall"
             }
         )
 
-        st.plotly_chart(
-            fig3,
-            use_container_width=True
+        st.plotly_chart(fig, use_container_width=True)
+
+        st.subheader("Alternatif Visualisasi")
+
+        alt_type = st.selectbox(
+            "Pilih visualisasi alternatif",
+            [
+                "Scatter Overall vs Potential",
+                "Perbandingan Overall dan Potential"
+            ],
+            key="young_alt"
         )
 
-    else:
-        st.warning("Data pemain tidak tersedia.")
+        if alt_type == "Scatter Overall vs Potential":
 
-else:
-    st.warning("Kolom nama pemain atau Overall tidak ditemukan.")
+            fig = px.scatter(
+                young_sorted.head(30),
+                x="overall",
+                y="potential",
+                size="potential",
+                color="age_fifa",
+                hover_name="short_name",
+                title="Hubungan Overall dan Potential Pemain Muda"
+            )
 
-st.divider()
+        else:
+
+            fig = px.bar(
+                top10,
+                x="short_name",
+                y=["overall", "potential"],
+                barmode="group",
+                title="Perbandingan Overall dan Potential"
+            )
+
+        st.plotly_chart(fig, use_container_width=True)
+
+        with st.expander("Lihat Alternatif Pemain Peringkat 11–20"):
+
+            alt = young_sorted.iloc[10:20]
+
+            if alt.empty:
+                st.info("Belum tersedia alternatif pemain.")
+            else:
+                st.dataframe(
+                    alt[player_columns(alt) + ["growth"]],
+                    use_container_width=True,
+                    hide_index=True
+                )
 
 
 # =====================================================
-# 11. ANALISIS USIA PEMAIN
+# TAB 3: PEMAIN TERBAIK PER FIFA SERIES
 # =====================================================
+with tabs[2]:
 
-st.header("4. Distribusi Usia Pemain")
+    st.header("10 Pemain FIFA Terbaik Setiap Series")
 
-if age_col:
+    if not show_empty(filtered_df):
 
-    age_data = filtered_df.dropna(
-        subset=[age_col]
-    )
-
-    if not age_data.empty:
-
-        fig4 = px.histogram(
-            age_data,
-            x=age_col,
-            nbins=20,
-            title="Distribusi Usia Pemain FIFA",
-            labels={
-                age_col: "Usia",
-                "count": "Jumlah Pemain"
-            }
+        available_series = sorted(
+            filtered_df["fifa_version"].dropna().unique()
         )
 
-        fig4.update_layout(
-            xaxis_title="Usia Pemain",
-            yaxis_title="Jumlah Pemain"
+        chosen_series = st.selectbox(
+            "Pilih FIFA Series",
+            available_series,
+            format_func=lambda x: f"FIFA {x}"
         )
 
-        st.plotly_chart(
-            fig4,
-            use_container_width=True
+        series_df = filtered_df[
+            filtered_df["fifa_version"] == chosen_series
+        ].copy()
+
+        series_df = series_df.sort_values(
+            ["overall", "potential"],
+            ascending=False
         )
 
-        st.write(
-            "Grafik ini memperlihatkan persebaran usia "
-            "pemain sehingga dapat diketahui kelompok usia "
-            "yang paling banyak terdapat dalam dataset."
+        st.subheader(f"Top 10 Pemain FIFA {chosen_series}")
+
+        top10 = series_df.head(10)
+
+        st.dataframe(
+            top10[player_columns(top10)],
+            use_container_width=True,
+            hide_index=True
         )
 
-    else:
-        st.warning("Data usia tidak tersedia.")
+        fig = px.bar(
+            top10.sort_values("overall"),
+            x="overall",
+            y="short_name",
+            orientation="h",
+            color="potential",
+            text="overall",
+            title=f"10 Pemain dengan Overall Tertinggi - FIFA {chosen_series}"
+        )
 
-else:
-    st.warning("Kolom usia tidak ditemukan.")
+        st.plotly_chart(fig, use_container_width=True)
 
-st.divider()
+        st.subheader("Alternatif Visualisasi")
+
+        alternative = st.selectbox(
+            "Pilih bentuk grafik",
+            ["Bar Chart", "Scatter Plot"],
+            key="best_alt"
+        )
+
+        if alternative == "Bar Chart":
+
+            fig = px.bar(
+                top10,
+                x="short_name",
+                y="overall",
+                title="Ranking Overall Pemain"
+            )
+
+        else:
+
+            fig = px.scatter(
+                series_df.head(30),
+                x="overall",
+                y="potential",
+                hover_name="short_name",
+                size="overall",
+                title="Perbandingan Overall dan Potential"
+            )
+
+        st.plotly_chart(fig, use_container_width=True)
+
+        with st.expander("Alternatif Pemain Peringkat 11–20"):
+
+            st.dataframe(
+                series_df.iloc[10:20][player_columns(series_df)],
+                use_container_width=True,
+                hide_index=True
+            )
 
 
 # =====================================================
-# 12. ANALISIS POSISI PEMAIN
+# TAB 4: ANALISIS LIGA
 # =====================================================
+with tabs[3]:
 
-st.header("5. Distribusi Posisi Pemain")
+    st.header("Liga dengan Rating Tertinggi")
 
-if position_col:
+    if not show_empty(filtered_df):
 
-    position_data = filtered_df.dropna(
-        subset=[position_col]
-    ).copy()
-
-    if not position_data.empty:
-
-        # Mengambil posisi pertama jika terdapat beberapa posisi
-        position_data["Posisi_Utama"] = (
-            position_data[position_col]
-            .astype(str)
-            .str.split(",")
-            .str[0]
-            .str.strip()
-        )
-
-        position_count = (
-            position_data["Posisi_Utama"]
-            .value_counts()
+        league_stats = (
+            filtered_df.groupby("league_name")
+            .agg(
+                rata_rata_overall=("overall", "mean"),
+                rata_rata_potential=("potential", "mean"),
+                jumlah_entri=("overall", "count")
+            )
             .reset_index()
         )
 
-        position_count.columns = [
-            "Posisi",
-            "Jumlah Pemain"
+        # Minimal 100 entri sesuai ketentuan analisis
+        league_stats = league_stats[
+            league_stats["jumlah_entri"] >= 100
+        ].sort_values(
+            "rata_rata_overall",
+            ascending=False
+        )
+
+        if league_stats.empty:
+
+            st.warning(
+                "Tidak ada liga yang memenuhi minimal 100 entri."
+            )
+
+        else:
+
+            top_leagues = league_stats.head(10)
+
+            st.subheader("Top 10 Liga Berdasarkan Overall")
+
+            fig = px.bar(
+                top_leagues.sort_values("rata_rata_overall"),
+                x="rata_rata_overall",
+                y="league_name",
+                orientation="h",
+                text="rata_rata_overall",
+                title="10 Liga dengan Rata-rata Overall Tertinggi"
+            )
+
+            fig.update_traces(
+                texttemplate="%{text:.2f}"
+            )
+
+            st.plotly_chart(fig, use_container_width=True)
+
+            st.dataframe(
+                top_leagues.round(2),
+                use_container_width=True,
+                hide_index=True
+            )
+
+            st.subheader("Alternatif Visualisasi")
+
+            league_alt = st.selectbox(
+                "Pilih grafik alternatif",
+                ["Lollipop Style", "Potential vs Overall"],
+                key="league_alt"
+            )
+
+            if league_alt == "Lollipop Style":
+
+                fig = go.Figure()
+
+                fig.add_trace(
+                    go.Scatter(
+                        x=top_leagues["rata_rata_overall"],
+                        y=top_leagues["league_name"],
+                        mode="markers+text",
+                        text=top_leagues["rata_rata_overall"].round(2),
+                        textposition="middle right",
+                        marker=dict(size=12)
+                    )
+                )
+
+                fig.update_layout(
+                    title="Perbandingan Rating Liga"
+                )
+
+            else:
+
+                fig = px.scatter(
+                    top_leagues,
+                    x="rata_rata_overall",
+                    y="rata_rata_potential",
+                    size="jumlah_entri",
+                    hover_name="league_name",
+                    title="Overall vs Potential Setiap Liga"
+                )
+
+            st.plotly_chart(fig, use_container_width=True)
+
+            with st.expander("Alternatif Liga Peringkat 11–20"):
+
+                st.dataframe(
+                    league_stats.iloc[10:20].round(2),
+                    use_container_width=True,
+                    hide_index=True
+                )
+
+
+# =====================================================
+# TAB 5: ANALISIS TAMBAHAN
+# =====================================================
+with tabs[4]:
+
+    st.header("Analisis Tambahan Pemain")
+
+    if not show_empty(filtered_df):
+
+        option = st.selectbox(
+            "Pilih analisis",
+            [
+                "10 Pemain dengan Nilai Pasar Tertinggi",
+                "10 Pemain dengan Gaji Tertinggi",
+                "Pemain Terbaik Setiap Posisi",
+                "Negara dengan Pemain Terbanyak"
+            ]
+        )
+
+        if option == "10 Pemain dengan Nilai Pasar Tertinggi":
+
+            if "value_eur" in filtered_df.columns:
+
+                result = filtered_df.nlargest(10, "value_eur")
+
+                st.dataframe(
+                    result[player_columns(result) + ["value_eur"]],
+                    use_container_width=True,
+                    hide_index=True
+                )
+
+                fig = px.bar(
+                    result.sort_values("value_eur"),
+                    x="value_eur",
+                    y="short_name",
+                    orientation="h",
+                    title="10 Pemain dengan Nilai Pasar Tertinggi"
+                )
+
+                st.plotly_chart(fig, use_container_width=True)
+
+        elif option == "10 Pemain dengan Gaji Tertinggi":
+
+            if "wage_eur" in filtered_df.columns:
+
+                result = filtered_df.nlargest(10, "wage_eur")
+
+                st.dataframe(
+                    result[player_columns(result) + ["wage_eur"]],
+                    use_container_width=True,
+                    hide_index=True
+                )
+
+                fig = px.bar(
+                    result.sort_values("wage_eur"),
+                    x="wage_eur",
+                    y="short_name",
+                    orientation="h",
+                    title="10 Pemain dengan Gaji Tertinggi"
+                )
+
+                st.plotly_chart(fig, use_container_width=True)
+
+        elif option == "Pemain Terbaik Setiap Posisi":
+
+            if position_col in filtered_df.columns:
+
+                result = (
+                    filtered_df.sort_values("overall", ascending=False)
+                    .groupby(position_col)
+                    .head(1)
+                )
+
+                st.dataframe(
+                    result[player_columns(result)],
+                    use_container_width=True,
+                    hide_index=True
+                )
+
+        elif option == "Negara dengan Pemain Terbanyak":
+
+            if "nationality_name" in filtered_df.columns:
+
+                result = (
+                    filtered_df["nationality_name"]
+                    .value_counts()
+                    .head(10)
+                    .reset_index()
+                )
+
+                result.columns = ["Negara", "Jumlah Pemain"]
+
+                fig = px.bar(
+                    result,
+                    x="Negara",
+                    y="Jumlah Pemain",
+                    title="10 Negara dengan Entri Pemain Terbanyak"
+                )
+
+                st.plotly_chart(fig, use_container_width=True)
+
+
+# =====================================================
+# TAB 6: M1 - EKSPLORASI DATA
+# =====================================================
+with tabs[5]:
+
+    st.header("M1 - Identifikasi dan Eksplorasi Data")
+
+    st.markdown("""
+    M1 menggunakan pendekatan **What – Why – How** untuk memahami
+    karakteristik dataset, menentukan pertanyaan analisis, dan
+    memilih visualisasi yang sesuai.
+    """)
+
+    c1, c2, c3 = st.columns(3)
+
+    c1.metric("Baris Dataset Awal", "28.436")
+    c2.metric("Kolom Dataset Awal", "135")
+    c3.metric("FIFA Series", "8")
+
+    st.subheader("Identifikasi Atribut")
+
+    attribute_info = pd.DataFrame({
+        "Atribut": [
+            "fifa_version",
+            "short_name",
+            "player_positions",
+            "overall",
+            "potential",
+            "value_eur",
+            "wage_eur",
+            "age_fifa",
+            "pos",
+            "league_name",
+            "nationality_name",
+            "pace, shooting, passing"
+        ],
+        "Tipe Data": [
+            "Ordinal",
+            "Kategorikal Nominal",
+            "Kategorikal Nominal",
+            "Kuantitatif Diskrit",
+            "Kuantitatif Diskrit",
+            "Kuantitatif Kontinu",
+            "Kuantitatif Kontinu",
+            "Kuantitatif Diskrit",
+            "Kategorikal Nominal",
+            "Kategorikal Nominal",
+            "Kategorikal Nominal",
+            "Kuantitatif Diskrit"
+        ],
+        "Keterangan": [
+            "Urutan FIFA 18–25",
+            "Nama pemain",
+            "Posisi bermain",
+            "Rating keseluruhan",
+            "Potensi rating maksimal",
+            "Nilai pasar Euro",
+            "Gaji mingguan Euro",
+            "Usia pemain",
+            "Kelompok posisi",
+            "Nama liga",
+            "Negara asal",
+            "Atribut kemampuan"
         ]
+    })
 
-        fig5 = px.pie(
-            position_count,
-            names="Posisi",
-            values="Jumlah Pemain",
-            title="Persentase Pemain Berdasarkan Posisi",
-            hole=0.35
-        )
-
-        st.plotly_chart(
-            fig5,
-            use_container_width=True
-        )
-
-        st.write(
-            "Diagram ini menunjukkan proporsi pemain "
-            "berdasarkan posisi utama dalam permainan sepak bola."
-        )
-
-    else:
-        st.warning("Data posisi tidak tersedia.")
-
-else:
-    st.warning("Kolom posisi tidak ditemukan.")
-
-st.divider()
-
-
-# =====================================================
-# 13. PERBANDINGAN OVERALL DAN POTENTIAL
-# =====================================================
-
-st.header("6. Hubungan Overall dan Potential Pemain")
-
-if overall_col and potential_col:
-
-    relationship_data = filtered_df.dropna(
-        subset=[overall_col, potential_col]
+    st.dataframe(
+        attribute_info,
+        use_container_width=True,
+        hide_index=True
     )
 
-    if not relationship_data.empty:
+    st.subheader("Lima Pertanyaan Analisis M1")
 
-        fig6 = px.scatter(
-            relationship_data,
-            x=overall_col,
-            y=potential_col,
-            title="Hubungan Overall dan Potential Pemain",
-            labels={
-                overall_col: "Overall Rating",
-                potential_col: "Potential Rating"
-            },
-            opacity=0.5
-        )
+    questions = pd.DataFrame({
+        "Kode": ["Q1", "Q2", "Q3", "Q4", "Q5"],
+        "Pertanyaan": [
+            "Bagaimana tren rata-rata rating FIFA 18–25?",
+            "Bagaimana sebaran rating berdasarkan posisi?",
+            "Apakah nilai pasar tinggi berkaitan dengan gaji tinggi?",
+            "Bagaimana distribusi usia pemain?",
+            "Liga mana yang memiliki rata-rata rating tertinggi?"
+        ],
+        "Visualisasi": [
+            "Line Chart",
+            "Boxplot",
+            "Scatter Plot",
+            "Histogram",
+            "Horizontal Bar Chart"
+        ]
+    })
 
-        fig6.update_layout(
-            xaxis_title="Overall Rating",
-            yaxis_title="Potential Rating"
-        )
-
-        st.plotly_chart(
-            fig6,
-            use_container_width=True
-        )
-
-        st.write(
-            "Scatter plot ini digunakan untuk melihat "
-            "hubungan antara kemampuan pemain saat ini "
-            "(Overall) dengan potensi kemampuan yang "
-            "dapat dicapai (Potential)."
-        )
-
-    else:
-        st.warning("Data Overall dan Potential tidak tersedia.")
-
-else:
-    st.info(
-        "Visualisasi hubungan Overall dan Potential "
-        "tidak dapat ditampilkan karena kolom tidak ditemukan."
+    st.dataframe(
+        questions,
+        use_container_width=True,
+        hide_index=True
     )
 
-st.divider()
+    st.subheader("Statistik Deskriptif")
+
+    st.dataframe(
+        filtered_df[
+            ["overall", "potential", "age_fifa", "value_eur", "wage_eur"]
+        ].describe().round(2),
+        use_container_width=True
+    )
 
 
 # =====================================================
-# 14. TABEL DATASET
+# TAB 7: M2 - DATA CLEANING
 # =====================================================
+with tabs[6]:
 
-st.header("7. Data Pemain FIFA")
+    st.header("M2 - Data Cleaning dan Preparation")
 
-st.write(
-    "Berikut merupakan data pemain berdasarkan filter "
-    "yang telah dipilih."
-)
+    st.markdown("""
+    Bagian ini menampilkan kondisi kualitas dataset yang digunakan
+    dashboard setelah proses cleaning.
+    """)
 
-st.dataframe(
-    filtered_df,
-    use_container_width=True,
-    height=400
-)
+    c1, c2, c3, c4 = st.columns(4)
 
-# Tombol download dataset hasil filter
-csv = filtered_df.to_csv(
-    index=False
-).encode("utf-8")
+    c1.metric("Jumlah Baris", f"{len(df):,}")
+    c2.metric("Jumlah Kolom", f"{len(df.columns):,}")
+    c3.metric(
+        "Data Duplikat",
+        f"{df.duplicated().sum():,}"
+    )
+    c4.metric(
+        "Total Missing Values",
+        f"{df.isna().sum().sum():,}"
+    )
 
-st.download_button(
-    label="⬇️ Download Data Hasil Filter",
-    data=csv,
-    file_name="dataset_fifa_filtered.csv",
-    mime="text/csv"
-)
+    st.subheader("Pemeriksaan Missing Values")
+
+    missing_data = (
+        df.isna().sum()
+        .reset_index()
+    )
+
+    missing_data.columns = ["Atribut", "Jumlah Kosong"]
+
+    missing_data = missing_data[
+        missing_data["Jumlah Kosong"] > 0
+    ].sort_values(
+        "Jumlah Kosong",
+        ascending=False
+    )
+
+    if missing_data.empty:
+        st.success("Tidak terdapat missing values pada dataset.")
+    else:
+
+        st.dataframe(
+            missing_data,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        fig = px.bar(
+            missing_data.head(15),
+            x="Jumlah Kosong",
+            y="Atribut",
+            orientation="h",
+            title="15 Atribut dengan Missing Values Terbanyak"
+        )
+
+        st.plotly_chart(fig, use_container_width=True)
+
+    st.subheader("Pemeriksaan Infinity")
+
+    numeric_data = df.select_dtypes(include=np.number)
+
+    infinity_count = np.isinf(
+        numeric_data.to_numpy()
+    ).sum()
+
+    st.metric("Total Nilai Infinity", f"{infinity_count:,}")
+
+    st.subheader("Kondisi Atribut Utama")
+
+    main_cols = [
+        c for c in [
+            "fifa_version",
+            "overall",
+            "potential",
+            "value_eur",
+            "wage_eur",
+            "age_fifa",
+            "pos",
+            "league_name"
+        ]
+        if c in df.columns
+    ]
+
+    quality = pd.DataFrame({
+        "Atribut": main_cols,
+        "Missing Values": [
+            df[c].isna().sum() for c in main_cols
+        ],
+        "Jumlah Data Terisi": [
+            df[c].notna().sum() for c in main_cols
+        ]
+    })
+
+    st.dataframe(
+        quality,
+        use_container_width=True,
+        hide_index=True
+    )
+
 
 
 # =====================================================
-# 15. FOOTER
+# TAB 8: M3 - LIMA VISUALISASI UTAMA
 # =====================================================
+with tabs[7]:
 
+    st.header("M3 - Implementasi Visualisasi Dasar")
+
+    st.caption(
+        "Lima grafik utama berdasarkan pertanyaan analisis M1."
+    )
+
+    if not show_empty(filtered_df):
+
+        # ---------------------------------------------
+        # G1: TREN RATING
+        # ---------------------------------------------
+        st.subheader("G1 - Tren Rata-rata Rating FIFA")
+
+        g1 = (
+            filtered_df.groupby("fifa_version")
+            .agg(
+                rata_rata=("overall", "mean"),
+                jumlah_entri=("overall", "count")
+            )
+            .reset_index()
+        )
+
+        fig = px.line(
+            g1,
+            x="fifa_version",
+            y="rata_rata",
+            markers=True,
+            title="Tren Rata-rata Overall FIFA 18–25"
+        )
+
+        fig.update_yaxes(
+            title="Rata-rata Overall",
+            range=[70, max(75, g1["rata_rata"].max() + 1)]
+        )
+
+        st.plotly_chart(fig, use_container_width=True)
+        st.dataframe(g1.round(2), use_container_width=True, hide_index=True)
+
+        st.divider()
+
+        # ---------------------------------------------
+        # G2: BOXPLOT POSISI
+        # ---------------------------------------------
+        st.subheader("G2 - Sebaran Rating Berdasarkan Posisi")
+
+        if position_col in filtered_df.columns:
+
+            fig = px.box(
+                filtered_df,
+                x=position_col,
+                y="overall",
+                points="outliers",
+                title="Distribusi Overall Berdasarkan Posisi"
+            )
+
+            st.plotly_chart(fig, use_container_width=True)
+
+        st.divider()
+
+        # ---------------------------------------------
+        # G3: NILAI PASAR VS GAJI
+        # ---------------------------------------------
+        st.subheader("G3 - Hubungan Nilai Pasar dan Gaji")
+
+        if "value_eur" in filtered_df.columns and "wage_eur" in filtered_df.columns:
+
+            g3 = filtered_df[
+                (filtered_df["value_eur"] > 0) &
+                (filtered_df["wage_eur"] > 0)
+            ].copy()
+
+            if len(g3) > 1:
+
+                spearman = g3[
+                    ["value_eur", "wage_eur"]
+                ].corr(method="spearman").iloc[0, 1]
+
+                st.metric(
+                    "Korelasi Spearman",
+                    f"{spearman:.3f}"
+                )
+
+                fig = px.scatter(
+                    g3,
+                    x="value_eur",
+                    y="wage_eur",
+                    opacity=0.25,
+                    log_x=True,
+                    log_y=True,
+                    title="Nilai Pasar vs Gaji (Skala Logaritmik)",
+                    labels={
+                        "value_eur": "Nilai Pasar (€)",
+                        "wage_eur": "Gaji Mingguan (€)"
+                    }
+                )
+
+                st.plotly_chart(fig, use_container_width=True)
+
+        st.divider()
+
+        # ---------------------------------------------
+        # G4: DISTRIBUSI USIA
+        # ---------------------------------------------
+        st.subheader("G4 - Distribusi Usia Pemain")
+
+        g4 = (
+            filtered_df["age_fifa"]
+            .dropna()
+            .value_counts()
+            .sort_index()
+            .reset_index()
+        )
+
+        g4.columns = ["Usia", "Jumlah Entri"]
+
+        fig = px.bar(
+            g4,
+            x="Usia",
+            y="Jumlah Entri",
+            title="Distribusi Usia Pemain FIFA",
+            text="Jumlah Entri"
+        )
+
+        st.plotly_chart(fig, use_container_width=True)
+
+        st.divider()
+
+        # ---------------------------------------------
+        # G5: RATING ANTARLIGA
+        # ---------------------------------------------
+        st.subheader("G5 - Rata-rata Rating Antar Liga")
+
+        g5 = (
+            filtered_df.groupby("league_name")
+            .agg(
+                rata_rata=("overall", "mean"),
+                jumlah_entri=("overall", "count")
+            )
+            .reset_index()
+        )
+
+        g5 = g5[
+            g5["jumlah_entri"] >= 100
+        ].sort_values(
+            "rata_rata",
+            ascending=False
+        )
+
+        fig = px.bar(
+            g5.head(10).sort_values("rata_rata"),
+            x="rata_rata",
+            y="league_name",
+            orientation="h",
+            text="rata_rata",
+            title="10 Liga dengan Rata-rata Rating Tertinggi"
+        )
+
+        fig.update_traces(texttemplate="%{text:.2f}")
+
+        st.plotly_chart(fig, use_container_width=True)
+
+        st.dataframe(
+            g5.head(10).round(2),
+            use_container_width=True,
+            hide_index=True
+        )
+
+
+# =====================================================
+# 9. FOOTER
+# =====================================================
 st.divider()
 
 st.caption(
-    "Dashboard Visualisasi Data Pemain Sepak Bola FIFA 18–25"
-)
-
-st.caption(
-    "Dikembangkan menggunakan Python, Streamlit, Pandas, dan Plotly."
+    "FIFA Player Analytics Dashboard | "
+    "Visualisasi Data | FIFA 18–FIFA 25"
 )
