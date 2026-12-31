@@ -606,14 +606,14 @@ with tabs[4]:
         option = st.selectbox(
             "Pilih analisis",
             [
-                "10 Pemain dengan Nilai Pasar Tertinggi",
+                "Pemain dengan Nilai Pasar Tertinggi",
                 "10 Pemain dengan Gaji Tertinggi",
                 "Pemain Terbaik Setiap Posisi",
                 "Negara dengan Pemain Terbanyak"
             ]
         )
 
-        if option == "10 Pemain dengan Nilai Pasar Tertinggi":
+        if option == "Pemain dengan Nilai Pasar Tertinggi":
 
             if "value_eur" in filtered_df.columns:
 
