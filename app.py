@@ -22,7 +22,7 @@ st.caption("Visualisasi Data Pemain Sepak Bola FIFA 18–FIFA 25 | M1, M2, M3")
 # =====================================================
 @st.cache_data
 def load_data():
-    df = pd.read_csv("03_Dataset_Cleaned.csv")
+    df = pd.read_csv("03_Dataset_Cleaned.csv.gz")
 
     # Kolom numerik
     numeric_cols = [
