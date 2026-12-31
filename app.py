@@ -630,7 +630,7 @@ with tabs[4]:
                     x="value_eur",
                     y="short_name",
                     orientation="h",
-                    title="10 Pemain dengan Nilai Pasar Tertinggi"
+                    title="Pemain dengan Nilai Pasar Tertinggi"
                 )
 
                 st.plotly_chart(fig, use_container_width=True)
