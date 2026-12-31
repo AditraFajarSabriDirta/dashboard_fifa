@@ -19,7 +19,7 @@ st.set_page_config(
 # =====================================================
 
 BASE_DIR = Path(__file__).resolve().parent
-DATA_PATH = BASE_DIR / "03_Dataset_Cleaned.csv"
+DATA_PATH = BASE_DIR / "03_Dataset_Cleaned.csv.gz"
 
 
 @st.cache_data
